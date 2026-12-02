@@ -278,7 +278,8 @@ const fakeBluetooth = {
         await wait(600);
         return { async getPrimaryService() {
           return { async getCharacteristic() {
-            return { async writeValueWithResponse() { await wait(800); } };
+            return { async writeValueWithResponse() { await wait(800); },
+                     async readValue() { return new DataView(new TextEncoder().encode('ok').buffer); } };
           } };
         } };
       } }
@@ -332,7 +333,10 @@ $('btnCopy').addEventListener('click', async () => {
 $('btnConnect').addEventListener('click', async () => {
   try {
     const device = await bluetooth.requestDevice({
-      filters: [deviceName ? { name: deviceName } : { namePrefix: NAME_PREFIX }],
+      // The service UUID is in the main advertising packet, the name only in
+      // the scan response; matching both is the most robust across platforms.
+      filters: [deviceName ? { services: [SVC_UUID], name: deviceName }
+                           : { services: [SVC_UUID], namePrefix: NAME_PREFIX }],
       optionalServices: [SVC_UUID]
     });
     device.addEventListener('gattserverdisconnected', () => {
@@ -351,7 +355,10 @@ $('btnConnect').addEventListener('click', async () => {
     flash();
     $('ssid').focus();
   } catch (e) {
-    if (e.name === 'NotFoundError') return;  // picker closed without choosing
+    if (e.name === 'NotFoundError') {  // nothing found, or the picker was closed
+      return setStatus('info', 'No Graupel connected',
+        'Make sure Graupel shows the QR code and is close by, then tap Connect again.');
+    }
     setStatus('err', 'Connection failed', e.message);
   }
 });
@@ -386,8 +393,22 @@ $('btnSend').addEventListener('click', async () => {
   try {
     $('btnSend').disabled = true;
     await configChar.writeValueWithResponse(await encryptConfig(setupKey, payload));
-    setStatus('ok', 'Configured', 'Graupel will show the weather in about a minute.');
-    flash();
+    // Graupel answers on the same characteristic: "ok" or why it said no.
+    let answer = '';
+    try { answer = new TextDecoder().decode(await configChar.readValue()); } catch (e) {}
+    if (answer === 'ok') {
+      setStatus('ok', 'Configured', 'Graupel will show the weather in about a minute.');
+      flash();
+    } else if (answer === 'bad-key') {
+      $('btnSend').disabled = false;
+      setStatus('err', 'Old QR code', 'Graupel shows a new QR code for every setup. ' +
+        'Scan the one on its screen now and open that link.');
+    } else if (answer) {
+      $('btnSend').disabled = false;
+      setStatus('err', 'Not accepted', `Graupel didn't accept the settings (${answer}).`);
+    } else {
+      setStatus('info', 'Sent', 'Graupel\'s screen shows "Configured" if it worked.');
+    }
   } catch (e) {
     $('btnSend').disabled = false;
     setStatus('err', 'Sending failed', e.message);
