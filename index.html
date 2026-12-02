@@ -75,10 +75,22 @@
     margin-bottom: .9rem;
     -webkit-appearance: none;
   }
-  input:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+  select {
+    width: 100%; min-width: 0;
+    padding: .55rem 2.2rem .55rem .65rem;
+    font: inherit; font-size: 1rem;
+    color: var(--ink);
+    background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .75rem center;
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    -webkit-appearance: none; appearance: none;
+  }
+  input:focus, select:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button.iconbtn { width: auto; flex: none; margin-top: 0; padding: 0 .8rem; }
   input::placeholder { color: var(--ink); opacity: .45; }
   .row { display: flex; gap: .5rem; }
   .row input { margin-bottom: 0; }
+  .row.net { margin-bottom: .9rem; }
 
   /* ── Buttons: black, inverted while pressed, dithered when disabled ── */
   button {
@@ -186,10 +198,18 @@
 <div id="formCards" class="hidden">
   <fieldset>
     <legend>2 · Wi-Fi</legend>
-    <label for="ssid">Wi-Fi network</label>
-    <input id="ssid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Network name">
-    <label for="pass">Wi-Fi password</label>
-    <input id="pass" type="password" autocomplete="off" placeholder="Password" style="margin-bottom:0">
+    <label for="ssidSelect">Wi-Fi network</label>
+    <div class="row net">
+      <select id="ssidSelect"><option>Looking for networks…</option></select>
+      <button class="secondary iconbtn" id="btnRescan" aria-label="Look for networks again"><span>
+        <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </span></button>
+    </div>
+    <input id="ssidOther" class="hidden" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Network name">
+    <div id="passBlock">
+      <label for="pass">Wi-Fi password</label>
+      <input id="pass" type="password" autocomplete="off" placeholder="Password" style="margin-bottom:0">
+    </div>
   </fieldset>
 
   <fieldset>
@@ -235,7 +255,8 @@ window.addEventListener('error', e => {
 // Must match the Graupel firmware (BLE name prefix, service and characteristic UUIDs).
 const NAME_PREFIX = 'Graupel';
 const SVC_UUID    = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
-const CHAR_UUID   = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+const CHAR_UUID   = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';  // config: write, then read the answer
+const NET_UUID    = 'a006abf3-6510-492c-bc38-88822556f89f';  // Wi-Fi networks Graupel sees
 
 // Pixel icons from the device's own icon font (open_iconic, 16x16).
 const ICONS = {
@@ -274,8 +295,11 @@ async function encryptConfig(key, text) {
   return msg;
 }
 
-let configChar = null;
+let configChar = null, netChar = null;
+let networks = [];  // [[ssid, rssi, open], ...] as Graupel sees them
 const $ = id => document.getElementById(id);
+const text = async ch => new TextDecoder().decode(await ch.readValue());
+const bytes = str => new DataView(new TextEncoder().encode(str).buffer);
 
 // ── Demo mode, for looking at the page without a device ───────
 //   ?demo       a pretend Graupel to connect to (the page code runs as usual)
@@ -291,9 +315,27 @@ const fakeBluetooth = {
       gatt: { async connect() {
         await wait(600);
         return { async getPrimaryService() {
-          return { async getCharacteristic() {
-            return { async writeValueWithResponse() { await wait(800); },
-                     async readValue() { return new DataView(new TextEncoder().encode('ok').buffer); } };
+          return { async getCharacteristic(uuid) {
+            if (uuid === NET_UUID) {
+              let scanReady = Date.now() + 1500;
+              return {
+                async writeValueWithResponse() { scanReady = Date.now() + 1500; },
+                async readValue() {
+                  return bytes(Date.now() < scanReady ? 'scanning' : JSON.stringify([
+                    ['Home Wi-Fi', -52, 0], ['Home Wi-Fi Guest', -61, 1],
+                    ['Neighbour', -77, 0], ['Café Pixel', -84, 1]]));
+                }
+              };
+            }
+            // Pretend Wi-Fi test: "Neighbour" refuses the password.
+            let answer = '', readyAt = 0;
+            return {
+              async writeValueWithResponse() {
+                answer = chosenSsid() === 'Neighbour' ? 'wrong-password' : 'ok';
+                readyAt = Date.now() + 2500;
+              },
+              async readValue() { return bytes(Date.now() < readyAt ? 'testing' : answer); }
+            };
           } };
         } };
       } }
@@ -343,6 +385,54 @@ $('btnCopy').addEventListener('click', async () => {
   }
 });
 
+// ── Wi-Fi networks ────────────────────────────────────────────
+const OTHER = 'other';
+const bars = rssi => rssi >= -55 ? '▮▮▮▮' : rssi >= -65 ? '▮▮▮▯' : rssi >= -75 ? '▮▮▯▯' : '▮▯▯▯';
+function chosenSsid() {
+  const v = $('ssidSelect').value;
+  return v === OTHER ? $('ssidOther').value.trim() : (networks[+v] || [''])[0];
+}
+function chosenIsOpen() {
+  const v = $('ssidSelect').value;
+  return v !== OTHER && !!(networks[+v] || [])[2];
+}
+function updateNetworkFields() {
+  $('ssidOther').classList.toggle('hidden', $('ssidSelect').value !== OTHER);
+  $('passBlock').classList.toggle('hidden', chosenIsOpen());
+}
+function showNetworks(list) {
+  networks = list;
+  const sel = $('ssidSelect');
+  sel.replaceChildren();
+  networks.forEach(([ssid, rssi, open], i) =>
+    sel.add(new Option(`${bars(rssi)}  ${ssid}${open ? '  · open' : ''}`, String(i))));
+  if (!networks.length) sel.add(new Option('No networks found', '', true, false));
+  sel.add(new Option('Other network…', OTHER));
+  if (!networks.length) sel.value = OTHER;
+  updateNetworkFields();
+}
+// Graupel scans when setup starts; "scan" asks for a fresh list.
+async function loadNetworks(rescan) {
+  $('ssidSelect').replaceChildren(new Option('Looking for networks…'));
+  $('btnRescan').disabled = true;
+  try {
+    if (rescan) await netChar.writeValueWithResponse(new TextEncoder().encode('scan'));
+    for (let i = 0; i < 40; ++i) {  // up to ~20 s
+      const v = await text(netChar);
+      if (v !== 'scanning') { showNetworks(JSON.parse(v)); break; }
+      await wait(500);
+    }
+  } catch (e) {
+    showNetworks([]);
+  }
+  $('btnRescan').disabled = false;
+}
+$('ssidSelect').addEventListener('change', () => {
+  updateNetworkFields();
+  if ($('ssidSelect').value === OTHER) $('ssidOther').focus();
+});
+$('btnRescan').addEventListener('click', () => loadNetworks(true));
+
 // ── Connect ──────────────────────────────────────────────────
 $('btnConnect').addEventListener('click', async () => {
   try {
@@ -355,20 +445,21 @@ $('btnConnect').addEventListener('click', async () => {
       optionalServices: [SVC_UUID]
     });
     device.addEventListener('gattserverdisconnected', () => {
-      if ($('btnSend').disabled) return;  // sent: the device ends setup itself
+      if (configured) return;  // done: Graupel ends setup itself
       setStatus('err', 'Disconnected', 'The connection to Graupel was lost. Connect again.');
       $('btnConnect').disabled = false;
     });
     const server  = await device.gatt.connect();
     const service = await server.getPrimaryService(SVC_UUID);
     configChar    = await service.getCharacteristic(CHAR_UUID);
+    netChar       = await service.getCharacteristic(NET_UUID);
 
     $('btnConnect').disabled = true;
     $('btnConnectText').textContent = `Connected to ${device.name || 'Graupel'}`;
     $('formCards').classList.remove('hidden');
     $('status').classList.remove('on');
     flash();
-    $('ssid').focus();
+    loadNetworks(false);
   } catch (e) {
     if (e.name === 'NotFoundError') {  // nothing found, or the picker was closed
       return setStatus('info', 'No Graupel connected',
@@ -391,16 +482,51 @@ $('btnLocate').addEventListener('click', () => {
 });
 
 // ── Send config ───────────────────────────────────────────────
+let configured = false;
+
+// What Graupel's answer means for the user.
+function showAnswer(answer, ssid) {
+  const again = () => { $('btnSend').disabled = false; };
+  switch (answer) {
+    case 'ok':
+      configured = true;
+      setStatus('ok', 'Configured', 'Graupel is online and getting the weather. It shows up in a few seconds.');
+      return flash();
+    case 'wrong-password':
+      again();
+      return setStatus('err', 'Wrong password?', `Graupel couldn't log in to ${ssid}. Check the password and send again.`);
+    case 'not-found':
+      again();
+      return setStatus('err', 'Network not found', `Graupel can't see ${ssid}. Check the name, ` +
+        'and note that Graupel only works with 2.4 GHz Wi-Fi.');
+    case 'no-connection':
+      again();
+      return setStatus('err', "Couldn't connect", `Graupel couldn't join ${ssid}. Check the password, ` +
+        'and that Graupel is close enough to the router.');
+    case 'bad-key':
+      again();
+      return setStatus('err', "Doesn't match the QR code", 'Graupel shows a new QR code for every ' +
+        'setup. Scan the one on its screen now and open that link, then connect to that Graupel.');
+    case '':
+      return setStatus('info', 'Sent', 'Graupel\'s screen shows "Configured" if it worked.');
+    default:
+      again();
+      return setStatus('err', 'Not accepted', `Graupel didn't accept the settings (${answer}).`);
+  }
+}
+
 $('btnSend').addEventListener('click', async () => {
   if (!configChar) return setStatus('err', 'Not connected', 'Connect to Graupel first.');
 
-  const ssid = $('ssid').value.trim();
-  const pass = $('pass').value;
+  const ssid = chosenSsid();
+  const pass = chosenIsOpen() ? '' : $('pass').value;
   const name = $('name').value.trim() || 'Weather';
   const lat  = parseFloat($('lat').value);
   const lon  = parseFloat($('lon').value);
 
-  if (!ssid || !pass) return setStatus('err', 'Wi-Fi missing', 'Network and password are required.');
+  if (!ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
+  if (!pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
+    return setStatus('err', 'Password missing', 'Enter the Wi-Fi password.');
   if (isNaN(lat) || isNaN(lon)) return setStatus('err', 'Location missing', 'Valid coordinates are required.');
 
   const payload = JSON.stringify({ ssid, pass, lat, lon, name });
@@ -408,22 +534,15 @@ $('btnSend').addEventListener('click', async () => {
   try {
     $('btnSend').disabled = true;
     await configChar.writeValueWithResponse(await encryptConfig(setupKey, payload));
-    // Graupel answers on the same characteristic: "ok" or why it said no.
+    // Graupel now tries the Wi-Fi (up to ~15 s) and then answers.
+    setStatus('info', 'Connecting…', `Graupel is trying to join ${ssid}.`);
     let answer = '';
-    try { answer = new TextDecoder().decode(await configChar.readValue()); } catch (e) {}
-    if (answer === 'ok') {
-      setStatus('ok', 'Configured', 'Graupel will show the weather in about a minute.');
-      flash();
-    } else if (answer === 'bad-key') {
-      $('btnSend').disabled = false;
-      setStatus('err', "Doesn't match the QR code", 'Graupel shows a new QR code for every ' +
-        'setup. Scan the one on its screen now and open that link, then connect to that Graupel.');
-    } else if (answer) {
-      $('btnSend').disabled = false;
-      setStatus('err', 'Not accepted', `Graupel didn't accept the settings (${answer}).`);
-    } else {
-      setStatus('info', 'Sent', 'Graupel\'s screen shows "Configured" if it worked.');
+    for (let i = 0; i < 50; ++i) {  // up to ~25 s
+      try { answer = await text(configChar); } catch (e) { answer = ''; break; }
+      if (answer !== 'testing' && answer !== 'busy') break;
+      await wait(500);
     }
+    showAnswer(answer === 'testing' || answer === 'busy' ? '' : answer, ssid);
   } catch (e) {
     $('btnSend').disabled = false;
     setStatus('err', 'Sending failed', e.message);
