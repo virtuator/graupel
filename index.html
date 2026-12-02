@@ -212,9 +212,6 @@
 <fieldset id="connectCard">
   <legend>1 · Connect</legend>
   <p id="connectHint">Hold the button on Graupel for 3 seconds until it shows a QR code.</p>
-  <p id="noKeyHint" class="hidden">To set up Graupel, hold its button for 3 seconds
-    and scan the QR code it shows. The code opens this page with a one-time key,
-    which keeps your Wi-Fi password private.</p>
   <button id="btnConnect"><span>
     <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/></svg>
     <span id="btnConnectText">Connect to Graupel</span>
@@ -222,7 +219,13 @@
 </fieldset>
 
 <div id="formCards" class="hidden">
-  <fieldset>
+  <fieldset id="wifiKept" class="hidden">
+    <legend>2 · Wi-Fi</legend>
+    <p>Graupel keeps its current Wi-Fi.</p>
+    <p class="hint">To change Wi-Fi, scan the QR code on Graupel for safe setup.</p>
+  </fieldset>
+
+  <fieldset id="wifiCard">
     <legend>2 · Wi-Fi</legend>
     <label for="ssidSelect">Wi-Fi network</label>
     <div class="row net">
@@ -300,6 +303,7 @@ const NAME_PREFIX = 'Graupel';
 const SVC_UUID    = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
 const CHAR_UUID   = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';  // config: write, then read the answer
 const NET_UUID    = 'a006abf3-6510-492c-bc38-88822556f89f';  // Wi-Fi networks Graupel sees
+const PLACE_UUID  = '049d2ac1-a655-4b74-a4f1-4fb6f3bc3746';  // current name and location
 
 // Pixel icons from the device's own icon font (open_iconic, 16x16).
 const ICONS = {
@@ -318,6 +322,9 @@ const deviceName = /^[0-9A-F]{4}$/.test(code) ? `${NAME_PREFIX}-${code}` : null;
 // Browsers never send the part after # to the web server. We encrypt the
 // config with it (AES-128-GCM); Graupel only accepts what decrypts with the
 // key it is showing right now.
+// Without a key (e.g. a bookmark of this page), an already set-up Graupel
+// still accepts a new place: name and location only, sent as plain JSON.
+// Wi-Fi changes always need the QR code.
 function base64UrlToBytes(s) {
   try {
     const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
@@ -346,6 +353,7 @@ const bytes = str => new DataView(new TextEncoder().encode(str).buffer);
 
 // ── Demo mode, for looking at the page without a device ───────
 //   ?demo       a pretend Graupel to connect to (the page code runs as usual)
+//   ?demo=change  as opened without the QR code: change the place only
 //   ?demo=ios   the iPhone/iPad hint;  ?demo=nobt  the "use Chrome" hint
 const demo = params.get('demo');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -359,6 +367,12 @@ const fakeBluetooth = {
         await wait(600);
         return { async getPrimaryService() {
           return { async getCharacteristic(uuid) {
+            if (uuid === PLACE_UUID) {
+              return { async readValue() {
+                return bytes(setupKey ? '{}'  // first setup: nothing saved yet
+                  : JSON.stringify({ wifi: true, name: 'Home', lat: 47.37, lon: 8.54 }));
+              } };
+            }
             if (uuid === NET_UUID) {
               let scanReady = Date.now() + 1500;
               return {
@@ -388,7 +402,7 @@ const fakeBluetooth = {
 const bluetooth = demo === null ? navigator.bluetooth
                 : (demo === 'ios' || demo === 'nobt') ? undefined : fakeBluetooth;
 if (demo !== null) document.querySelector('.tag').textContent += ' · demo';
-if (demo !== null && !setupKey) setupKey = crypto.getRandomValues(new Uint8Array(16));
+if (demo !== null && demo !== 'change' && !setupKey) setupKey = crypto.getRandomValues(new Uint8Array(16));
 
 function setStatus(kind, title, text) {
   $('statusIcon').setAttribute('d', ICONS[kind]);
@@ -413,10 +427,9 @@ if (!bluetooth) {
   $('connectCard').classList.add('hidden');
 }
 if (deviceName) $('btnConnectText').textContent = `Connect to ${deviceName}`;
-if (!setupKey) {  // opened without the QR code: connecting couldn't work
-  $('connectHint').classList.add('hidden');
-  $('btnConnect').classList.add('hidden');
-  $('noKeyHint').classList.remove('hidden');
+if (!setupKey) {  // opened without the QR code: only a place change
+  $('connectHint').textContent = 'Hold the button on Graupel for 3 seconds, then connect ' +
+    'to change its city or name. For the first setup, scan the QR code Graupel shows.';
 }
 
 $('btnCopy').addEventListener('click', async () => {
@@ -496,13 +509,25 @@ $('btnConnect').addEventListener('click', async () => {
     const service = await server.getPrimaryService(SVC_UUID);
     configChar    = await service.getCharacteristic(CHAR_UUID);
     netChar       = await service.getCharacteristic(NET_UUID);
+    // The current place (older firmware doesn't have it).
+    let place = {};
+    try { place = JSON.parse(await text(await service.getCharacteristic(PLACE_UUID))); } catch (e) {}
+    if (!setupKey && !place.wifi) {
+      configured = true;  // no "Disconnected" message
+      device.gatt.disconnect();
+      return setStatus('info', 'Scan the QR code first', 'This Graupel has no Wi-Fi yet. ' +
+        'For the first setup, scan the QR code on its screen.');
+    }
+    if (place.wifi) prefillPlace(place);
+    $('wifiCard').classList.toggle('hidden', !setupKey);
+    $('wifiKept').classList.toggle('hidden', !!setupKey);
 
     $('btnConnect').disabled = true;
     $('btnConnectText').textContent = `Connected to ${device.name || 'Graupel'}`;
     $('formCards').classList.remove('hidden');
     $('status').classList.remove('on');
     flash();
-    loadNetworks(false);
+    if (setupKey) loadNetworks(false);
   } catch (e) {
     if (e.name === 'NotFoundError') {  // nothing found, or the picker was closed
       return setStatus('info', 'No Graupel connected',
@@ -522,9 +547,10 @@ let cityName = '';  // the chosen place's name, the default name on screen
 function setPlace(lat, lon, label, name) {
   $('lat').value = lat.toFixed(2);
   $('lon').value = lon.toFixed(2);
-  // Follow the chosen city unless the user typed their own name.
-  if (!$('name').value.trim() || $('name').value === cityName) $('name').value = name || '';
-  cityName = name || '';
+  // Follow the chosen city unless the user typed their own name. A place
+  // without a name ("Use my location") keeps the current one.
+  if (name && (!$('name').value.trim() || $('name').value === cityName)) $('name').value = name;
+  if (name) cityName = name;
   showPlace(label);
 }
 function showPlace(label) {
@@ -532,6 +558,12 @@ function showPlace(label) {
   const ok = !isNaN(lat) && !isNaN(lon);
   $('place').classList.toggle('hidden', !ok);
   if (ok) $('placeText').textContent = `${label ? label + ' · ' : ''}${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+}
+// Starts from what Graupel shows now.
+function prefillPlace(p) {
+  if (typeof p.lat !== 'number' || typeof p.lon !== 'number') return;
+  $('name').value = p.name || '';
+  setPlace(p.lat, p.lon, 'Now', p.name);
 }
 ['lat', 'lon'].forEach(id => $(id).addEventListener('input', () => showPlace('Coordinates')));
 
@@ -624,7 +656,9 @@ function showAnswer(answer, ssid) {
   switch (answer) {
     case 'ok':
       configured = true;
-      setStatus('ok', 'Configured', 'Graupel is online and getting the weather. It shows up in a few seconds.');
+      setStatus('ok', setupKey ? 'Configured' : 'Changed', setupKey
+        ? 'Graupel is online and getting the weather. It shows up in a few seconds.'
+        : 'Graupel is getting the weather for the new place. It shows up in a few seconds.');
       return flash();
     case 'wrong-password':
       again();
@@ -641,6 +675,10 @@ function showAnswer(answer, ssid) {
       again();
       return setStatus('err', "Doesn't match the QR code", 'Graupel shows a new QR code for every ' +
         'setup. Scan the one on its screen now and open that link, then connect to that Graupel.');
+    case 'needs-qr':
+      again();
+      return setStatus('err', 'Scan the QR code', 'This needs the QR code on Graupel\'s screen. ' +
+        'Scan it and open that link.');
     case '':
       return setStatus('info', 'Sent', 'Graupel\'s screen shows "Configured" if it worked.');
     default:
@@ -652,26 +690,30 @@ function showAnswer(answer, ssid) {
 $('btnSend').addEventListener('click', async () => {
   if (!configChar) return setStatus('err', 'Not connected', 'Connect to Graupel first.');
 
-  const ssid = chosenSsid();
+  const ssid = setupKey ? chosenSsid() : '';
   const pass = chosenIsOpen() ? '' : $('pass').value;
   const name = $('name').value.trim() || cityName || 'Weather';
   const round2 = v => Math.round(v * 100) / 100;  // about 1 km, also for typed-in values
   const lat  = round2(parseFloat($('lat').value));
   const lon  = round2(parseFloat($('lon').value));
 
-  if (!ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
-  if (!pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
+  if (setupKey && !ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
+  if (setupKey && !pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
     return setStatus('err', 'Password missing', 'Enter the Wi-Fi password.');
   if (isNaN(lat) || isNaN(lon))
     return setStatus('err', 'Location missing', 'Search for your city, or use your location.');
 
-  const payload = JSON.stringify({ ssid, pass, lat, lon, name });
+  // With the QR code's key: everything, encrypted. Without: the place only.
+  const message = setupKey
+    ? await encryptConfig(setupKey, JSON.stringify({ ssid, pass, lat, lon, name }))
+    : new TextEncoder().encode(JSON.stringify({ lat, lon, name }));
 
   try {
     $('btnSend').disabled = true;
-    await configChar.writeValueWithResponse(await encryptConfig(setupKey, payload));
+    await configChar.writeValueWithResponse(message);
     // Graupel now tries the Wi-Fi (up to ~15 s) and then answers.
-    setStatus('info', 'Connecting…', `Graupel is trying to join ${ssid}.`);
+    if (setupKey) setStatus('info', 'Connecting…', `Graupel is trying to join ${ssid}.`);
+    else setStatus('info', 'Saving…', '');
     let answer = '';
     for (let i = 0; i < 50; ++i) {  // up to ~25 s
       try { answer = await text(configChar); } catch (e) { answer = ''; break; }
