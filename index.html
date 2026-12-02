@@ -218,8 +218,8 @@
     <input id="name" type="text" maxlength="31" placeholder="e.g. Zürich, Hamburg, Oslo">
     <label>Coordinates</label>
     <div class="row">
-      <input id="lat" type="number" step="0.0001" inputmode="decimal" placeholder="Latitude" aria-label="Latitude">
-      <input id="lon" type="number" step="0.0001" inputmode="decimal" placeholder="Longitude" aria-label="Longitude">
+      <input id="lat" type="number" step="any" inputmode="decimal" placeholder="Latitude" aria-label="Latitude">
+      <input id="lon" type="number" step="any" inputmode="decimal" placeholder="Longitude" aria-label="Longitude">
     </div>
     <button class="secondary" id="btnLocate"><span>
       <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -474,8 +474,10 @@ $('btnLocate').addEventListener('click', () => {
   if (!navigator.geolocation) return setStatus('err', 'No location', 'Location is not available here.');
   navigator.geolocation.getCurrentPosition(
     pos => {
-      $('lat').value = pos.coords.latitude.toFixed(4);
-      $('lon').value = pos.coords.longitude.toFixed(4);
+      // 2 decimals (about 1 km) is plenty for a forecast, and keeps the
+      // exact location off the device and out of its weather requests.
+      $('lat').value = pos.coords.latitude.toFixed(2);
+      $('lon').value = pos.coords.longitude.toFixed(2);
     },
     err => setStatus('err', 'No location', 'Could not get your location: ' + err.message)
   );
@@ -521,8 +523,9 @@ $('btnSend').addEventListener('click', async () => {
   const ssid = chosenSsid();
   const pass = chosenIsOpen() ? '' : $('pass').value;
   const name = $('name').value.trim() || 'Weather';
-  const lat  = parseFloat($('lat').value);
-  const lon  = parseFloat($('lon').value);
+  const round2 = v => Math.round(v * 100) / 100;  // about 1 km, also for typed-in values
+  const lat  = round2(parseFloat($('lat').value));
+  const lon  = round2(parseFloat($('lon').value));
 
   if (!ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
   if (!pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
