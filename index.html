@@ -218,6 +218,20 @@
 <div id="flash"></div>
 
 <script>
+// Shows script errors on the page instead of failing silently (helps with
+// apps like Bluefy, where there are no developer tools).
+window.addEventListener('error', e => {
+  const st = document.getElementById('status');
+  if (!st) return;
+  document.getElementById('statusTitle').textContent = 'Something went wrong';
+  document.getElementById('statusText').textContent = (e.message || 'Script error') +
+    (e.lineno ? ` (line ${e.lineno})` : '');
+  st.classList.add('on');
+});
+</script>
+<!-- A module keeps its names private, so they can't clash with code that
+     apps like Bluefy inject into the page. -->
+<script type="module">
 // Must match the Graupel firmware (BLE name prefix, service and characteristic UUIDs).
 const NAME_PREFIX = 'Graupel';
 const SVC_UUID    = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
