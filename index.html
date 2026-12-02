@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f9f9f9">
 <title>Graupel setup</title>
 <style>
@@ -172,7 +173,10 @@
 
 <fieldset id="connectCard">
   <legend>1 · Connect</legend>
-  <p>Hold the button on Graupel for 3 seconds until it shows a QR code.</p>
+  <p id="connectHint">Hold the button on Graupel for 3 seconds until it shows a QR code.</p>
+  <p id="noKeyHint" class="hidden">To set up Graupel, hold its button for 3 seconds
+    and scan the QR code it shows. The code opens this page with a one-time key,
+    which keeps your Wi-Fi password private.</p>
   <button id="btnConnect"><span>
     <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/></svg>
     <span id="btnConnectText">Connect to Graupel</span>
@@ -232,6 +236,30 @@ const params = new URLSearchParams(location.search);
 const code = (params.get('d') || '').toUpperCase();
 const deviceName = /^[0-9A-F]{4}$/.test(code) ? `${NAME_PREFIX}-${code}` : null;
 
+// The one-time key from the QR code, after the # (#k=..., base64url, 16 bytes).
+// Browsers never send the part after # to the web server. We encrypt the
+// config with it (AES-128-GCM); Graupel only accepts what decrypts with the
+// key it is showing right now.
+function base64UrlToBytes(s) {
+  try {
+    const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(b, c => c.charCodeAt(0));
+  } catch (e) { return null; }
+}
+const keyBytes = base64UrlToBytes(new URLSearchParams(location.hash.slice(1)).get('k') || '');
+let setupKey = keyBytes && keyBytes.length === 16 ? keyBytes : null;
+
+// Message for the device: IV (12 bytes) | ciphertext | tag (16 bytes).
+async function encryptConfig(key, text) {
+  const k  = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k,
+                                                        new TextEncoder().encode(text)));
+  const msg = new Uint8Array(iv.length + ct.length);
+  msg.set(iv); msg.set(ct, iv.length);
+  return msg;
+}
+
 let configChar = null;
 const $ = id => document.getElementById(id);
 
@@ -260,6 +288,7 @@ const fakeBluetooth = {
 const bluetooth = demo === null ? navigator.bluetooth
                 : (demo === 'ios' || demo === 'nobt') ? undefined : fakeBluetooth;
 if (demo !== null) document.querySelector('.tag').textContent += ' · demo';
+if (demo !== null && !setupKey) setupKey = crypto.getRandomValues(new Uint8Array(16));
 
 function setStatus(kind, title, text) {
   $('statusIcon').setAttribute('d', ICONS[kind]);
@@ -284,6 +313,11 @@ if (!bluetooth) {
   $('connectCard').classList.add('hidden');
 }
 if (deviceName) $('btnConnectText').textContent = `Connect to ${deviceName}`;
+if (!setupKey) {  // opened without the QR code: connecting couldn't work
+  $('connectHint').classList.add('hidden');
+  $('btnConnect').classList.add('hidden');
+  $('noKeyHint').classList.remove('hidden');
+}
 
 $('btnCopy').addEventListener('click', async () => {
   try {
@@ -351,7 +385,7 @@ $('btnSend').addEventListener('click', async () => {
 
   try {
     $('btnSend').disabled = true;
-    await configChar.writeValueWithResponse(new TextEncoder().encode(payload));
+    await configChar.writeValueWithResponse(await encryptConfig(setupKey, payload));
     setStatus('ok', 'Configured', 'Graupel will show the weather in about a minute.');
     flash();
   } catch (e) {

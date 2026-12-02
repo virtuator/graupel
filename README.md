@@ -8,14 +8,17 @@ The setup page for **Graupel**, a tiny e-paper weather display.
 
 1. Hold the button on Graupel for 3 seconds. It shows a QR code and its
    Bluetooth name, `Graupel-XXXX`.
-2. Scan the QR code. It opens this page with `?d=XXXX`, so the page offers
-   exactly that device.
+2. Scan the QR code. It opens this page with `?d=XXXX#k=…`: the page offers
+   exactly that device, and `k` is a one-time key for this setup.
 3. Connect, enter your Wi-Fi and location, and send. Graupel shows the weather
    about a minute later.
 
 The page talks to the device directly over Bluetooth. Your Wi-Fi password goes
-from your browser to the device and nowhere else. The page loads nothing from
-third parties, and asks for your location only when you tap "Use my location".
+from your browser to the device and nowhere else, encrypted with the one-time
+key from the QR code. Only someone who can see Graupel's screen can configure
+it. The key sits after the `#`, which browsers never send to the web server.
+The page loads nothing from third parties, and asks for your location only
+when you tap "Use my location".
 
 ## Browsers
 
@@ -36,18 +39,23 @@ To look at every step without a device:
 ## For firmware developers
 
 The page connects to a device named `Graupel-XXXX` (or any `Graupel…` without
-`?d=`) and writes one JSON object to a characteristic:
+`?d=`) and writes one encrypted message to a characteristic:
 
 | | UUID |
 |---|---|
 | Service | `4fafc201-1fb5-459e-8fcc-c5c9c331914b` |
 | Characteristic (write) | `beb5483e-36e1-4688-b7f5-ea07361b26a8` |
 
+The message is `IV (12 bytes) | ciphertext | tag (16 bytes)`: AES-128-GCM with
+the key from `#k=` (16 bytes, base64url without padding), a random IV and no
+additional data. The plaintext is this JSON:
+
 ```json
 { "ssid": "…", "pass": "…", "lat": 47.3769, "lon": 8.5417, "name": "Zürich" }
 ```
 
-These must match the firmware.
+The device makes a new key for each setup session and rejects anything that
+doesn't decrypt with it. All of this must match the firmware.
 
 ## License
 
