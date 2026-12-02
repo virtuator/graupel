@@ -230,8 +230,8 @@ const ICONS = {
   info: 'M5 0h2v1h-2zM5 1h3v1h-3zM5 2h4v1h-4zM5 3h2v1h-2zM8 3h3v1h-3zM3 4h1v1h-1zM5 4h2v1h-2zM9 4h3v1h-3zM3 5h4v1h-4zM9 5h3v1h-3zM4 6h3v1h-3zM8 6h3v1h-3zM5 7h4v1h-4zM5 8h4v1h-4zM4 9h3v1h-3zM8 9h3v1h-3zM3 10h4v1h-4zM9 10h3v1h-3zM3 11h1v1h-1zM5 11h2v1h-2zM9 11h3v1h-3zM5 12h2v1h-2zM8 12h3v1h-3zM5 13h4v1h-4zM5 14h3v1h-3zM5 15h2v1h-2z',
 };
 
-// The QR code on the device's setup screen adds ?d=XXXX (its code), so we
-// can offer exactly that device. Without it, any Graupel nearby.
+// The QR code on the device's setup screen adds ?d=XXXX (its code), shown on
+// the Connect button so it matches the name on the screen.
 const params = new URLSearchParams(location.search);
 const code = (params.get('d') || '').toUpperCase();
 const deviceName = /^[0-9A-F]{4}$/.test(code) ? `${NAME_PREFIX}-${code}` : null;
@@ -333,10 +333,11 @@ $('btnCopy').addEventListener('click', async () => {
 $('btnConnect').addEventListener('click', async () => {
   try {
     const device = await bluetooth.requestDevice({
-      // The service UUID is in the main advertising packet, the name only in
-      // the scan response; matching both is the most robust across platforms.
-      filters: [deviceName ? { services: [SVC_UUID], name: deviceName }
-                           : { services: [SVC_UUID], namePrefix: NAME_PREFIX }],
+      // Match the service UUID only. Names are unreliable: Apple caches a
+      // device's name per address (an older firmware's name can stick), and
+      // the name only travels in the scan response. A wrong Graupel can't
+      // decrypt the config anyway, so the key check below catches mix-ups.
+      filters: [{ services: [SVC_UUID] }],
       optionalServices: [SVC_UUID]
     });
     device.addEventListener('gattserverdisconnected', () => {
@@ -401,8 +402,8 @@ $('btnSend').addEventListener('click', async () => {
       flash();
     } else if (answer === 'bad-key') {
       $('btnSend').disabled = false;
-      setStatus('err', 'Old QR code', 'Graupel shows a new QR code for every setup. ' +
-        'Scan the one on its screen now and open that link.');
+      setStatus('err', "Doesn't match the QR code", 'Graupel shows a new QR code for every ' +
+        'setup. Scan the one on its screen now and open that link, then connect to that Graupel.');
     } else if (answer) {
       $('btnSend').disabled = false;
       setStatus('err', 'Not accepted', `Graupel didn't accept the settings (${answer}).`);
