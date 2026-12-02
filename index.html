@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f9f9f9">
+<title>Graupel setup</title>
+<style>
+  /* 1-bit, like the e-paper screen: ink on paper, nothing else. */
+  @font-face {
+    font-family: "Silkscreen";
+    src: url("fonts/Silkscreen-Regular.ttf") format("truetype");
+    font-display: swap;
+  }
+  :root {
+    --paper: #f9f9f9;
+    --ink: #000;
+    --pixel: "Silkscreen", ui-monospace, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    max-width: 420px;
+    margin: 0 auto;
+    padding: 2rem 1rem 3rem;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.4;
+    -webkit-tap-highlight-color: transparent;
+  }
+  svg.px { shape-rendering: crispEdges; fill: var(--ink); flex: none; }
+  /* Smooth line icons next to normal text (buttons); they follow the text colour. */
+  svg.ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ── Header ── */
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand h1 { font-size: 2.25rem; font-weight: 800; margin: 0; line-height: 1; letter-spacing: -.01em; }
+  .tag { font-family: var(--pixel); font-size: 16px; margin: 6px 0 0; }
+  .intro { margin: 1.25rem 0 0; }
+
+  /* ── Sections: framed like the device's charts, label on the frame ── */
+  fieldset {
+    border: 2px solid var(--ink);
+    margin: 1.75rem 0 0;
+    padding: 1rem 1rem 1.1rem;
+    min-width: 0;
+  }
+  legend {
+    font-family: var(--pixel);
+    font-size: 16px;
+    padding: 0 6px;
+    margin-left: -2px;
+    background: var(--paper);
+  }
+  fieldset p { margin: 0 0 .75rem; }
+  fieldset p:last-child { margin-bottom: 0; }
+  ol { margin: 0; padding-left: 1.25rem; }
+  li { margin-bottom: .6rem; }
+  li:last-child { margin-bottom: 0; }
+  a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+  label { display: block; font-family: var(--pixel); font-size: 16px; margin-bottom: 4px; }
+  label small { font-size: inherit; opacity: .5; }
+  input {
+    width: 100%;
+    padding: .55rem .65rem;
+    font: inherit; font-size: 1rem;   /* 16px: no zoom on focus in iOS */
+    color: var(--ink);
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    margin-bottom: .9rem;
+    -webkit-appearance: none;
+  }
+  input:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+  input::placeholder { color: var(--ink); opacity: .45; }
+  .row { display: flex; gap: .5rem; }
+  .row input { margin-bottom: 0; }
+
+  /* ── Buttons: black, inverted while pressed, dithered when disabled ── */
+  button {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%;
+    margin-top: .6rem;
+    padding: .7rem 1rem;
+    font: inherit; font-size: 1rem; font-weight: 700;
+    color: var(--paper);
+    background: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    cursor: pointer;
+  }
+  button:first-child { margin-top: 0; }
+  button:active { color: var(--ink); background: var(--paper); }
+  button:active svg.px { fill: var(--ink); }
+  button svg.px { fill: var(--paper); }
+  button.secondary { color: var(--ink); background: var(--paper); }
+  button.secondary svg.px { fill: var(--ink); }
+  button.secondary:active { color: var(--paper); background: var(--ink); }
+  button.secondary:active svg.px { fill: var(--paper); }
+  button:disabled {
+    cursor: default;
+    color: var(--ink);
+    background: repeating-conic-gradient(var(--ink) 0 25%, var(--paper) 0 50%) 0 0 / 4px 4px;
+  }
+  button span { display: inline-flex; align-items: center; gap: 8px; }
+  button:disabled > span { background: var(--paper); padding: 0 6px; }
+  button:disabled svg.px { fill: var(--ink); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #btnSend { margin-top: 1.25rem; }
+
+  /* ── Status: like the device's status screens (icon, title, text) ── */
+  #status { display: none; gap: 14px; align-items: flex-start; margin-top: 1.75rem; }
+  #status.on { display: flex; }
+  #status h2 { font-size: 1.15rem; font-weight: 800; margin: 2px 0 2px; }
+  #status p { margin: 0; overflow-wrap: anywhere; }
+
+  .hidden { display: none !important; }
+
+  /* ── E-ink refresh flash: the whole page inverts briefly, twice ── */
+  #flash {
+    position: fixed; inset: 0;
+    background: #fff;
+    mix-blend-mode: difference;
+    pointer-events: none;
+    opacity: 0;
+  }
+  #flash.run { animation: eink 420ms steps(1, end); }
+  @keyframes eink {
+    0%   { opacity: 1; }
+    25%  { opacity: 0; }
+    50%  { opacity: 1; }
+    75%  { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { #flash.run { animation: none; } }
+</style>
+</head>
+<body>
+
+<header class="brand">
+  <svg class="px" width="48" height="54" viewBox="0 2 16 18" aria-hidden="true"><path d="M7 2h4v1h-4zM5 3h8v1h-8zM5 4h8v1h-8zM4 5h10v1h-10zM2 6h12v1h-12zM1 7h13v1h-13zM0 8h15v1h-15zM0 9h16v1h-16zM0 10h16v1h-16zM0 11h16v1h-16zM1 12h15v1h-15zM2 13h13v1h-13zM3 15h2v1h-2zM12 15h2v1h-2zM3 16h2v1h-2zM12 16h2v1h-2zM8 18h2v1h-2zM8 19h2v1h-2z"/></svg>
+  <div>
+    <h1>Graupel</h1>
+    <p class="tag">a tiny weather display</p>
+  </div>
+</header>
+<p class="intro">Connect to it via Bluetooth, then tell it your Wi-Fi and location.</p>
+
+<!-- iPhone / iPad: no browser there can use Bluetooth. -->
+<fieldset id="iosCard" class="hidden">
+  <legend>iPhone &amp; iPad</legend>
+  <p>Browsers on iPhone and iPad can't connect to Bluetooth devices natively.
+    A small free app adds this – for example
+    <a href="https://apps.apple.com/app/id1492822055">Bluefy</a>.
+    Any similar Bluetooth app works too.</p>
+  <ol>
+    <li>Install the app.</li>
+    <li>Copy the link to this page:
+      <button class="secondary" id="btnCopy"><span>Copy link</span></button></li>
+    <li>Open the app and paste the link there.</li>
+  </ol>
+</fieldset>
+
+<!-- Other browsers without Web Bluetooth (e.g. Firefox, Safari on a Mac). -->
+<fieldset id="noBtCard" class="hidden">
+  <legend>Browser</legend>
+  <p>This browser can't connect to Bluetooth devices. Please open this page
+    in Chrome or Edge, on a computer or an Android phone.</p>
+</fieldset>
+
+<fieldset id="connectCard">
+  <legend>1 · Connect</legend>
+  <p>Hold the button on Graupel for 3 seconds until it shows a QR code.</p>
+  <button id="btnConnect"><span>
+    <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/></svg>
+    <span id="btnConnectText">Connect to Graupel</span>
+  </span></button>
+</fieldset>
+
+<div id="formCards" class="hidden">
+  <fieldset>
+    <legend>2 · Wi-Fi</legend>
+    <label for="ssid">Wi-Fi network</label>
+    <input id="ssid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Network name">
+    <label for="pass">Wi-Fi password</label>
+    <input id="pass" type="password" autocomplete="off" placeholder="Password" style="margin-bottom:0">
+  </fieldset>
+
+  <fieldset>
+    <legend>3 · Location</legend>
+    <label for="name">City/name on screen <small>· optional</small></label>
+    <input id="name" type="text" maxlength="31" placeholder="e.g. Zürich, Hamburg, Oslo">
+    <label>Coordinates</label>
+    <div class="row">
+      <input id="lat" type="number" step="0.0001" inputmode="decimal" placeholder="Latitude" aria-label="Latitude">
+      <input id="lon" type="number" step="0.0001" inputmode="decimal" placeholder="Longitude" aria-label="Longitude">
+    </div>
+    <button class="secondary" id="btnLocate"><span>
+      <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>
+      Use my location
+    </span></button>
+  </fieldset>
+
+  <button id="btnSend"><span>Send to Graupel</span></button>
+</div>
+
+<div id="status" role="status" aria-live="polite">
+  <svg class="px" width="48" height="48" viewBox="0 0 16 16" aria-hidden="true"><path id="statusIcon" d=""/></svg>
+  <div><h2 id="statusTitle"></h2><p id="statusText"></p></div>
+</div>
+
+<div id="flash"></div>
+
+<script>
+// Must match the Graupel firmware (BLE name prefix, service and characteristic UUIDs).
+const NAME_PREFIX = 'Graupel';
+const SVC_UUID    = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const CHAR_UUID   = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+
+// Pixel icons from the device's own icon font (open_iconic, 16x16).
+const ICONS = {
+  ok:   'M5 0h6v1h-6zM3 1h10v1h-10zM2 2h12v1h-12zM1 3h14v1h-14zM1 4h10v1h-10zM13 4h2v1h-2zM0 5h10v1h-10zM13 5h3v1h-3zM0 6h9v1h-9zM12 6h4v1h-4zM0 7h4v1h-4zM6 7h2v1h-2zM11 7h5v1h-5zM0 8h4v1h-4zM10 8h6v1h-6zM0 9h5v1h-5zM9 9h7v1h-7zM0 10h6v1h-6zM8 10h8v1h-8zM1 11h14v1h-14zM1 12h14v1h-14zM2 13h12v1h-12zM3 14h10v1h-10zM5 15h6v1h-6z',
+  err:  'M6 0h2v1h-2zM5 1h4v1h-4zM5 2h4v1h-4zM4 3h5v1h-5zM4 4h6v1h-6zM4 5h6v1h-6zM3 6h3v1h-3zM8 6h3v1h-3zM3 7h3v1h-3zM8 7h3v1h-3zM2 8h4v1h-4zM8 8h4v1h-4zM2 9h4v1h-4zM8 9h4v1h-4zM1 10h11v1h-11zM1 11h12v1h-12zM1 12h5v1h-5zM8 12h5v1h-5zM0 13h6v1h-6zM8 13h6v1h-6zM0 14h14v1h-14zM0 15h14v1h-14z',
+  info: 'M5 0h2v1h-2zM5 1h3v1h-3zM5 2h4v1h-4zM5 3h2v1h-2zM8 3h3v1h-3zM3 4h1v1h-1zM5 4h2v1h-2zM9 4h3v1h-3zM3 5h4v1h-4zM9 5h3v1h-3zM4 6h3v1h-3zM8 6h3v1h-3zM5 7h4v1h-4zM5 8h4v1h-4zM4 9h3v1h-3zM8 9h3v1h-3zM3 10h4v1h-4zM9 10h3v1h-3zM3 11h1v1h-1zM5 11h2v1h-2zM9 11h3v1h-3zM5 12h2v1h-2zM8 12h3v1h-3zM5 13h4v1h-4zM5 14h3v1h-3zM5 15h2v1h-2z',
+};
+
+// The QR code on the device's setup screen adds ?d=XXXX (its code), so we
+// can offer exactly that device. Without it, any Graupel nearby.
+const params = new URLSearchParams(location.search);
+const code = (params.get('d') || '').toUpperCase();
+const deviceName = /^[0-9A-F]{4}$/.test(code) ? `${NAME_PREFIX}-${code}` : null;
+
+let configChar = null;
+const $ = id => document.getElementById(id);
+
+// ── Demo mode, for looking at the page without a device ───────
+//   ?demo       a pretend Graupel to connect to (the page code runs as usual)
+//   ?demo=ios   the iPhone/iPad hint;  ?demo=nobt  the "use Chrome" hint
+const demo = params.get('demo');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const fakeBluetooth = {
+  async requestDevice() {
+    await wait(400);
+    return {
+      name: deviceName || `${NAME_PREFIX}-3F2A`,
+      addEventListener() {},
+      gatt: { async connect() {
+        await wait(600);
+        return { async getPrimaryService() {
+          return { async getCharacteristic() {
+            return { async writeValueWithResponse() { await wait(800); } };
+          } };
+        } };
+      } }
+    };
+  }
+};
+const bluetooth = demo === null ? navigator.bluetooth
+                : (demo === 'ios' || demo === 'nobt') ? undefined : fakeBluetooth;
+if (demo !== null) document.querySelector('.tag').textContent += ' · demo';
+
+function setStatus(kind, title, text) {
+  $('statusIcon').setAttribute('d', ICONS[kind]);
+  $('statusTitle').textContent = title;
+  $('statusText').textContent = text || '';
+  $('status').classList.add('on');
+}
+
+// Like the e-paper doing a full refresh.
+function flash() {
+  const f = $('flash');
+  f.classList.remove('run');
+  void f.offsetWidth;  // restart the animation
+  f.classList.add('run');
+}
+
+// ── Bluetooth available? ──────────────────────────────────────
+const isIOS = demo === 'ios' || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+              (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (!bluetooth) {
+  $(isIOS ? 'iosCard' : 'noBtCard').classList.remove('hidden');
+  $('connectCard').classList.add('hidden');
+}
+if (deviceName) $('btnConnectText').textContent = `Connect to ${deviceName}`;
+
+$('btnCopy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    setStatus('ok', 'Link copied', 'Now open the Bluetooth app and paste it there.');
+  } catch (e) {
+    setStatus('err', 'Could not copy', 'The link is: ' + location.href);
+  }
+});
+
+// ── Connect ──────────────────────────────────────────────────
+$('btnConnect').addEventListener('click', async () => {
+  try {
+    const device = await bluetooth.requestDevice({
+      filters: [deviceName ? { name: deviceName } : { namePrefix: NAME_PREFIX }],
+      optionalServices: [SVC_UUID]
+    });
+    device.addEventListener('gattserverdisconnected', () => {
+      if ($('btnSend').disabled) return;  // sent: the device ends setup itself
+      setStatus('err', 'Disconnected', 'The connection to Graupel was lost. Connect again.');
+      $('btnConnect').disabled = false;
+    });
+    const server  = await device.gatt.connect();
+    const service = await server.getPrimaryService(SVC_UUID);
+    configChar    = await service.getCharacteristic(CHAR_UUID);
+
+    $('btnConnect').disabled = true;
+    $('btnConnectText').textContent = `Connected to ${device.name || 'Graupel'}`;
+    $('formCards').classList.remove('hidden');
+    $('status').classList.remove('on');
+    flash();
+    $('ssid').focus();
+  } catch (e) {
+    if (e.name === 'NotFoundError') return;  // picker closed without choosing
+    setStatus('err', 'Connection failed', e.message);
+  }
+});
+
+// ── Geolocation ───────────────────────────────────────────────
+$('btnLocate').addEventListener('click', () => {
+  if (!navigator.geolocation) return setStatus('err', 'No location', 'Location is not available here.');
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      $('lat').value = pos.coords.latitude.toFixed(4);
+      $('lon').value = pos.coords.longitude.toFixed(4);
+    },
+    err => setStatus('err', 'No location', 'Could not get your location: ' + err.message)
+  );
+});
+
+// ── Send config ───────────────────────────────────────────────
+$('btnSend').addEventListener('click', async () => {
+  if (!configChar) return setStatus('err', 'Not connected', 'Connect to Graupel first.');
+
+  const ssid = $('ssid').value.trim();
+  const pass = $('pass').value;
+  const name = $('name').value.trim() || 'Weather';
+  const lat  = parseFloat($('lat').value);
+  const lon  = parseFloat($('lon').value);
+
+  if (!ssid || !pass) return setStatus('err', 'Wi-Fi missing', 'Network and password are required.');
+  if (isNaN(lat) || isNaN(lon)) return setStatus('err', 'Location missing', 'Valid coordinates are required.');
+
+  const payload = JSON.stringify({ ssid, pass, lat, lon, name });
+
+  try {
+    $('btnSend').disabled = true;
+    await configChar.writeValueWithResponse(new TextEncoder().encode(payload));
+    setStatus('ok', 'Configured', 'Graupel will show the weather in about a minute.');
+    flash();
+  } catch (e) {
+    $('btnSend').disabled = false;
+    setStatus('err', 'Sending failed', e.message);
+  }
+});
+</script>
+</body>
+</html>
