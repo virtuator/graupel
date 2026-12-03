@@ -90,6 +90,7 @@
             text-decoration-thickness: 1px; text-underline-offset: 3px; }
   details .row { margin-top: .6rem; }
   .hint { font-size: .8rem; opacity: .6; margin: .9rem 0 0 !important; }
+  #nameFit { margin-top: .45rem !important; }
   input {
     width: 100%;
     padding: .55rem .65rem;
@@ -260,8 +261,9 @@
       <span id="placeText"></span>
     </p>
 
-    <label for="name" style="margin-top:.9rem">Name on screen <small>· optional</small></label>
+    <label for="name" style="margin-top:.9rem">Name on screen</label>
     <input id="name" type="text" maxlength="31" placeholder="e.g. Home" style="margin-bottom:0">
+    <p class="hint hidden" id="nameFit"></p>
 
     <details id="manual">
       <summary>Enter coordinates manually</summary>
@@ -577,17 +579,21 @@ $('btnConnect').addEventListener('click', async () => {
 // "Use my location", or typed in. Always 2 decimals (about 1 km): plenty for
 // a forecast, and it keeps the exact location off the device and out of its
 // weather requests.
-let cityName = '';  // the chosen place's name, the default name on screen
-
+// A new place brings its name along (editable). Without a city name ("Use my
+// location", typed coordinates) the name field is emptied for the user to fill.
 function setPlace(lat, lon, label, name) {
   $('lat').value = lat.toFixed(2);
   $('lon').value = lon.toFixed(2);
-  // Follow the chosen city unless the user typed their own name. A place
-  // without a name ("Use my location") keeps the current one.
-  if (name && (!$('name').value.trim() || $('name').value === cityName)) $('name').value = name;
-  if (name) cityName = name;
+  setName(name);
+  if (!name) $('name').focus();
   showPlace(label);
 }
+function setName(name) {
+  $('name').value = name || '';
+  autoName = !!name;
+  showNameFit();
+}
+let autoName = false;  // the name came with the place, not typed
 function showPlace(label) {
   const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
   const ok = !isNaN(lat) && !isNaN(lon);
@@ -597,10 +603,83 @@ function showPlace(label) {
 // Starts from what Graupel shows now.
 function prefillPlace(p) {
   if (typeof p.lat !== 'number' || typeof p.lon !== 'number') return;
-  $('name').value = p.name || '';
-  setPlace(p.lat, p.lon, 'Now', p.name);
+  $('lat').value = p.lat.toFixed(2);
+  $('lon').value = p.lon.toFixed(2);
+  setName(p.name);
+  showPlace('Now');
 }
-['lat', 'lon'].forEach(id => $(id).addEventListener('input', () => showPlace('Coordinates')));
+['lat', 'lon'].forEach(id => $(id).addEventListener('input', () => {
+  if (autoName) setName('');  // the old place's name no longer fits
+  showPlace('Coordinates');
+}));
+
+// ── How the name will look on the screen ──────────────────────
+// Character widths of the device's fonts (tools/render: make fontwidths),
+// U+0020..U+00FF. The device measures like u8g2: advance widths, but the
+// last character with its ink width. Other characters aren't in the font
+// and don't show.
+const NAME_FONTS = {
+  fub17: {
+    adv:  [7,9,12,16,14,23,18,9,9,9,15,24,7,8,7,10,13,13,13,13,13,13,13,13,13,13,7,8,24,24,24,12,24,16,15,16,17,15,14,18,17,7,14,16,14,22,18,17,15,19,16,15,15,18,17,23,16,15,14,9,10,9,23,12,6,13,14,12,14,13,9,14,13,5,7,12,6,21,13,14,14,14,9,12,10,13,13,20,13,12,12,12,8,12,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,9,13,13,13,15,8,11,8,19,10,14,14,0,19,7,7,24,9,9,5,0,14,7,6,7,10,14,18,18,19,12,16,16,16,16,17,16,23,16,15,15,15,15,7,5,7,8,16,18,17,17,17,17,17,23,17,18,18,18,16,15,15,14,13,13,13,13,13,13,20,12,13,13,13,13,6,5,6,7,14,13,14,14,14,14,14,24,14,13,13,13,13,13,15,14],
+    last: [7,6,10,15,13,22,17,6,7,7,12,19,6,7,5,9,12,9,13,12,13,12,12,12,12,12,6,6,19,19,19,11,23,16,14,15,16,13,13,16,15,5,12,15,13,20,16,16,14,18,15,14,14,16,17,23,15,14,13,7,9,7,17,12,4,11,13,11,13,12,9,13,12,4,6,12,4,20,12,13,13,13,8,11,9,12,12,19,12,12,11,11,5,10,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,6,11,12,12,14,5,10,8,18,9,12,13,0,18,7,6,19,8,8,6,0,13,5,7,5,9,13,17,17,18,12,16,16,16,16,16,16,22,15,13,13,13,13,5,6,7,8,15,16,16,16,16,16,16,18,17,16,16,16,15,14,13,13,11,11,11,11,11,11,19,11,12,12,12,12,4,5,6,7,13,12,13,13,13,13,13,19,13,12,12,12,12,12,14,13]
+  },
+  fub14: {
+    adv:  [6,8,10,14,12,20,16,8,8,8,12,20,6,7,6,9,11,11,11,11,11,11,11,11,11,11,7,6,20,20,20,11,21,14,13,15,14,12,11,15,14,5,12,13,11,18,15,16,13,17,13,14,14,14,15,20,14,13,13,8,9,8,20,10,5,11,12,11,12,11,8,12,11,5,7,11,5,18,11,12,12,12,8,11,9,11,11,17,11,11,10,10,7,10,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,9,11,12,12,13,7,10,7,17,8,12,13,0,17,6,7,20,8,8,4,0,11,6,5,6,9,12,16,17,16,11,14,14,14,14,15,15,20,15,12,12,12,12,5,5,5,7,14,15,16,16,16,16,16,20,16,14,14,14,14,13,13,12,11,11,11,11,11,11,18,11,11,11,11,11,5,4,5,6,12,11,12,12,12,12,12,20,12,11,11,11,11,11,12,11],
+    last: [6,6,9,13,11,19,15,6,6,6,10,16,5,6,5,7,11,8,11,11,12,11,11,11,11,11,6,5,16,16,16,10,20,14,12,14,13,11,10,14,13,4,11,12,11,17,14,15,12,16,12,13,13,13,14,20,13,12,12,7,8,7,15,10,4,10,11,10,11,10,8,11,10,4,6,10,4,16,10,11,11,11,7,10,8,10,11,17,10,11,9,9,4,9,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,6,10,11,11,12,4,9,7,16,8,11,12,0,16,6,6,16,7,7,5,0,10,5,6,5,8,11,15,16,15,10,14,14,14,14,14,14,19,14,11,11,11,11,4,5,5,7,13,14,15,15,15,15,15,15,15,13,13,13,13,12,12,11,10,10,10,10,10,10,17,10,10,10,10,10,4,5,6,7,11,10,11,11,11,11,11,16,11,10,10,10,10,11,11,11]
+  },
+};
+// Room for the name: from the left margin to the voltage at the top right
+// (screen.cpp; grows to 157 px once the voltage is removed).
+const NAME_MAX_W = 124;
+const NAME_MAX_BYTES = 31;  // the device stores up to 31 bytes (UTF-8)
+
+const inFont = cp => cp >= 0x20 && cp <= 0xFF && NAME_FONTS.fub14.last[cp - 0x20] > 0;
+function nameWidth(font, chars) {
+  let w = 0;
+  chars.forEach((ch, i) => {
+    const k = ch.codePointAt(0) - 0x20;
+    w += i === chars.length - 1 ? font.last[k] : font.adv[k];
+  });
+  return w;
+}
+// The name as the device stores it: at most 31 bytes, whole characters.
+function clipBytes(text) {
+  let out = '', n = 0;
+  for (const ch of text) {
+    n += new TextEncoder().encode(ch).length;
+    if (n > NAME_MAX_BYTES) break;
+    out += ch;
+  }
+  return out;
+}
+// Same steps as the device: one font size smaller if needed, then shortened
+// with "..." (never ending on a space or hyphen).
+function nameOnScreen(text) {
+  const chars = [...clipBytes(text)].filter(ch => inFont(ch.codePointAt(0)));
+  let font = NAME_FONTS.fub17;
+  if (nameWidth(font, chars) > NAME_MAX_W) font = NAME_FONTS.fub14;
+  if (nameWidth(font, chars) <= NAME_MAX_W) return chars.join('');
+  for (let n = chars.length - 1; n >= 0; --n) {
+    let keep = n;
+    while (keep > 0 && (chars[keep - 1] === ' ' || chars[keep - 1] === '-')) --keep;
+    const tried = chars.slice(0, keep).concat(['.', '.', '.']);
+    if (nameWidth(font, tried) <= NAME_MAX_W) return tried.join('');
+  }
+  return '...';
+}
+function showNameFit() {
+  const text = $('name').value.trim();
+  const shown = text ? nameOnScreen(text) : text;
+  const hint = $('nameFit');
+  hint.classList.toggle('hidden', shown === text);
+  if (shown === text) return;
+  const missing = [...text].some(ch => !inFont(ch.codePointAt(0)));
+  hint.textContent = shown.endsWith('...')
+    ? `Shown as “${shown}” on the screen. A shorter name fits better.`
+    : missing ? `Shown as “${shown}”: some letters aren't in Graupel's font.`
+    : `Shown as “${shown}” on the screen.`;
+}
+$('name').addEventListener('input', () => { autoName = false; showNameFit(); });
 
 $('btnLocate').addEventListener('click', () => {
   if (!navigator.geolocation) return setStatus('err', 'No location', 'Location is not available here.');
@@ -735,7 +814,7 @@ $('btnSend').addEventListener('click', async () => {
 
   const ssid = setupKey ? chosenSsid() : '';
   const pass = chosenIsOpen() ? '' : $('pass').value;
-  const name = $('name').value.trim() || cityName || 'Weather';
+  const name = clipBytes($('name').value.trim());
   const round2 = v => Math.round(v * 100) / 100;  // about 1 km, also for typed-in values
   const lat  = round2(parseFloat($('lat').value));
   const lon  = round2(parseFloat($('lon').value));
@@ -745,6 +824,10 @@ $('btnSend').addEventListener('click', async () => {
     return setStatus('err', 'Password missing', 'Enter the Wi-Fi password.');
   if (isNaN(lat) || isNaN(lon))
     return setStatus('err', 'Location missing', 'Search for your city, or use your location.');
+  if (!name) {
+    $('name').focus();
+    return setStatus('err', 'Name missing', 'Enter a name for the screen, e.g. Home.');
+  }
 
   // With the QR code's key: everything, encrypted. Without: the place only.
   const message = setupKey
