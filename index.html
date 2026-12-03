@@ -62,8 +62,8 @@
   li:last-child { margin-bottom: 0; }
   a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-  label { display: block; font-family: var(--pixel); font-size: 16px; margin-bottom: 4px; }
-  label small { font-size: inherit; opacity: .5; }
+  label { display: block; font-weight: 700; font-size: .9rem; margin-bottom: 5px; }
+  label small { font-size: inherit; font-weight: 400; opacity: .55; }
 
   /* City search: suggestions under the field, chosen place as one line. */
   .combo { position: relative; margin-bottom: .9rem; }
@@ -153,6 +153,7 @@
   /* ── Status: like the device's status screens (icon, title, text) ── */
   #status { display: none; gap: 14px; align-items: flex-start; margin-top: 1.75rem; }
   #status.on { display: flex; }
+  #status .status-ico { stroke-width: 1.75; }
   #status h2 { font-size: 1.15rem; font-weight: 800; margin: 2px 0 2px; }
   #status p { margin: 0; overflow-wrap: anywhere; }
 
@@ -211,18 +212,18 @@
 
 <fieldset id="connectCard">
   <legend>1 · Connect</legend>
-  <p id="connectHint">Hold the button on Graupel for 3 seconds until it shows a QR code.</p>
+  <p id="connectHint">Connect while your Graupel shows the QR code.</p>
   <button id="btnConnect"><span>
     <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/></svg>
-    <span id="btnConnectText">Connect to Graupel</span>
+    <span id="btnConnectText">Connect to your Graupel</span>
   </span></button>
 </fieldset>
 
 <div id="formCards" class="hidden">
   <fieldset id="wifiKept" class="hidden">
     <legend>2 · Wi-Fi</legend>
-    <p>Graupel keeps its current Wi-Fi.</p>
-    <p class="hint">To change Wi-Fi, scan the QR code on Graupel for safe setup.</p>
+    <p>Your Graupel keeps its current Wi-Fi.</p>
+    <p class="hint">To change Wi-Fi, scan the QR code on your Graupel for safe setup.</p>
   </fieldset>
 
   <fieldset id="wifiCard">
@@ -231,7 +232,7 @@
     <div class="row net">
       <select id="ssidSelect"><option>Looking for networks…</option></select>
       <button class="secondary iconbtn" id="btnRescan" aria-label="Look for networks again"><span>
-        <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+        <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M18 2.5v4h-4"/></svg>
       </span></button>
     </div>
     <input id="ssidOther" class="hidden" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Network name">
@@ -269,15 +270,15 @@
         <input id="lon" type="number" step="any" inputmode="decimal" placeholder="Longitude" aria-label="Longitude">
       </div>
     </details>
-    <p class="hint">The city search is answered by Open-Meteo, Graupel's weather
-      service. Only what you type there is sent.</p>
+    <p class="hint">The city search is answered by Open-Meteo, which also provides
+      the forecast. Only what you type there is sent.</p>
   </fieldset>
 
-  <button id="btnSend"><span>Send to Graupel</span></button>
+  <button id="btnSend"><span>Send to your Graupel</span></button>
 </div>
 
 <div id="status" role="status" aria-live="polite">
-  <svg class="px" width="48" height="48" viewBox="0 0 16 16" aria-hidden="true"><path id="statusIcon" d=""/></svg>
+  <svg class="ico status-ico" id="statusIcon" width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"></svg>
   <div><h2 id="statusTitle"></h2><p id="statusText"></p></div>
 </div>
 
@@ -305,11 +306,11 @@ const CHAR_UUID   = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';  // config: write, t
 const NET_UUID    = 'a006abf3-6510-492c-bc38-88822556f89f';  // Wi-Fi networks Graupel sees
 const PLACE_UUID  = '049d2ac1-a655-4b74-a4f1-4fb6f3bc3746';  // current name and location
 
-// Pixel icons from the device's own icon font (open_iconic, 16x16).
+// Status icons: a circle with a check, a cross, or an "i".
 const ICONS = {
-  ok:   'M5 0h6v1h-6zM3 1h10v1h-10zM2 2h12v1h-12zM1 3h14v1h-14zM1 4h10v1h-10zM13 4h2v1h-2zM0 5h10v1h-10zM13 5h3v1h-3zM0 6h9v1h-9zM12 6h4v1h-4zM0 7h4v1h-4zM6 7h2v1h-2zM11 7h5v1h-5zM0 8h4v1h-4zM10 8h6v1h-6zM0 9h5v1h-5zM9 9h7v1h-7zM0 10h6v1h-6zM8 10h8v1h-8zM1 11h14v1h-14zM1 12h14v1h-14zM2 13h12v1h-12zM3 14h10v1h-10zM5 15h6v1h-6z',
-  err:  'M6 0h2v1h-2zM5 1h4v1h-4zM5 2h4v1h-4zM4 3h5v1h-5zM4 4h6v1h-6zM4 5h6v1h-6zM3 6h3v1h-3zM8 6h3v1h-3zM3 7h3v1h-3zM8 7h3v1h-3zM2 8h4v1h-4zM8 8h4v1h-4zM2 9h4v1h-4zM8 9h4v1h-4zM1 10h11v1h-11zM1 11h12v1h-12zM1 12h5v1h-5zM8 12h5v1h-5zM0 13h6v1h-6zM8 13h6v1h-6zM0 14h14v1h-14zM0 15h14v1h-14z',
-  info: 'M5 0h2v1h-2zM5 1h3v1h-3zM5 2h4v1h-4zM5 3h2v1h-2zM8 3h3v1h-3zM3 4h1v1h-1zM5 4h2v1h-2zM9 4h3v1h-3zM3 5h4v1h-4zM9 5h3v1h-3zM4 6h3v1h-3zM8 6h3v1h-3zM5 7h4v1h-4zM5 8h4v1h-4zM4 9h3v1h-3zM8 9h3v1h-3zM3 10h4v1h-4zM9 10h3v1h-3zM3 11h1v1h-1zM5 11h2v1h-2zM9 11h3v1h-3zM5 12h2v1h-2zM8 12h3v1h-3zM5 13h4v1h-4zM5 14h3v1h-3zM5 15h2v1h-2z',
+  ok:   '<circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/>',
+  err:  '<circle cx="12" cy="12" r="10"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6"/><path d="M12 7.5v.01"/>',
 };
 
 // The QR code on the device's setup screen adds ?d=XXXX (its code), shown on
@@ -331,8 +332,35 @@ function base64UrlToBytes(s) {
     return Uint8Array.from(b, c => c.charCodeAt(0));
   } catch (e) { return null; }
 }
-const keyBytes = base64UrlToBytes(new URLSearchParams(location.hash.slice(1)).get('k') || '');
+// The key is taken out of the address bar right away, so bookmarks, shared
+// links and the history never hold it (a bookmarked link would carry a stale
+// key). The tab keeps it for a reload during setup; "Copy link" adds it back.
+const KEY_STORE = 'graupel-setup-key', KEY_KEEP_MS = 15 * 60 * 1000;  // setup lasts 10 min
+let keyText = new URLSearchParams(location.hash.slice(1)).get('k') || '';
+try {
+  if (keyText) {
+    sessionStorage.setItem(KEY_STORE, JSON.stringify({ k: keyText, t: Date.now() }));
+  } else {
+    const saved = JSON.parse(sessionStorage.getItem(KEY_STORE) || 'null');
+    if (saved && Date.now() - saved.t < KEY_KEEP_MS) keyText = saved.k;
+  }
+} catch (e) {}
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+const keyBytes = base64UrlToBytes(keyText);
 let setupKey = keyBytes && keyBytes.length === 16 ? keyBytes : null;
+const linkWithKey = () => location.href.split('#')[0] + (keyText ? '#k=' + keyText : '');
+function forgetKey() {
+  setupKey = null;
+  keyText = '';
+  try { sessionStorage.removeItem(KEY_STORE); } catch (e) {}
+}
+
+// The QR code also names the setup button (?b=PWR, ?b=BOOT), for the hint
+// when this page is opened again later, e.g. from a bookmark.
+const button = /^[A-Z]{2,8}$/.test(params.get('b') || '') ? params.get('b') : '';
+const buttonPhrase = button === 'BOOT' ? 'the BOOT button (with the cog) on your Graupel'
+                   : button ? `the ${button} button on your Graupel`
+                   : 'the button on your Graupel';
 
 // Message for the device: IV (12 bytes) | ciphertext | tag (16 bytes).
 async function encryptConfig(key, text) {
@@ -405,7 +433,7 @@ if (demo !== null) document.querySelector('.tag').textContent += ' · demo';
 if (demo !== null && demo !== 'change' && !setupKey) setupKey = crypto.getRandomValues(new Uint8Array(16));
 
 function setStatus(kind, title, text) {
-  $('statusIcon').setAttribute('d', ICONS[kind]);
+  $('statusIcon').innerHTML = ICONS[kind];
   $('statusTitle').textContent = title;
   $('statusText').textContent = text || '';
   $('status').classList.add('on');
@@ -427,17 +455,24 @@ if (!bluetooth) {
   $('connectCard').classList.add('hidden');
 }
 if (deviceName) $('btnConnectText').textContent = `Connect to ${deviceName}`;
-if (!setupKey) {  // opened without the QR code: only a place change
-  $('connectHint').textContent = 'Hold the button on Graupel for 3 seconds, then connect ' +
-    'to change its city or name. For the first setup, scan the QR code Graupel shows.';
+function showPlaceOnlyHint() {  // opened without the QR code: only a place change
+  $('connectHint').textContent = `Hold ${buttonPhrase} for 3 seconds, then connect ` +
+    'to change its city or name. For the first setup, scan the QR code it shows.';
+}
+if (!setupKey) showPlaceOnlyHint();
+
+// Wi-Fi only with the QR code's key; otherwise Graupel keeps its Wi-Fi.
+function showWifiStep() {
+  $('wifiCard').classList.toggle('hidden', !setupKey);
+  $('wifiKept').classList.toggle('hidden', !!setupKey);
 }
 
 $('btnCopy').addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(location.href);
+    await navigator.clipboard.writeText(linkWithKey());
     setStatus('ok', 'Link copied', 'Now open the Bluetooth app and paste it there.');
   } catch (e) {
-    setStatus('err', 'Could not copy', 'The link is: ' + location.href);
+    setStatus('err', 'Could not copy', 'The link is: ' + linkWithKey());
   }
 });
 
@@ -489,7 +524,8 @@ $('ssidSelect').addEventListener('change', () => {
 });
 $('btnRescan').addEventListener('click', () => loadNetworks(true));
 
-// ── Connect ──────────────────────────────────────────────────
+// ── Connect ──
+let place = {};  // what Graupel shows now (from the place characteristic)────────────────────────────────────────────────
 $('btnConnect').addEventListener('click', async () => {
   try {
     const device = await bluetooth.requestDevice({
@@ -502,7 +538,7 @@ $('btnConnect').addEventListener('click', async () => {
     });
     device.addEventListener('gattserverdisconnected', () => {
       if (configured) return;  // done: Graupel ends setup itself
-      setStatus('err', 'Disconnected', 'The connection to Graupel was lost. Connect again.');
+      setStatus('err', 'Disconnected', 'The connection to the Graupel was lost. Connect again.');
       $('btnConnect').disabled = false;
     });
     const server  = await device.gatt.connect();
@@ -510,7 +546,7 @@ $('btnConnect').addEventListener('click', async () => {
     configChar    = await service.getCharacteristic(CHAR_UUID);
     netChar       = await service.getCharacteristic(NET_UUID);
     // The current place (older firmware doesn't have it).
-    let place = {};
+    place = {};
     try { place = JSON.parse(await text(await service.getCharacteristic(PLACE_UUID))); } catch (e) {}
     if (!setupKey && !place.wifi) {
       configured = true;  // no "Disconnected" message
@@ -519,11 +555,10 @@ $('btnConnect').addEventListener('click', async () => {
         'For the first setup, scan the QR code on its screen.');
     }
     if (place.wifi) prefillPlace(place);
-    $('wifiCard').classList.toggle('hidden', !setupKey);
-    $('wifiKept').classList.toggle('hidden', !!setupKey);
+    showWifiStep();
 
     $('btnConnect').disabled = true;
-    $('btnConnectText').textContent = `Connected to ${device.name || 'Graupel'}`;
+    $('btnConnectText').textContent = `Connected to ${device.name || 'your Graupel'}`;
     $('formCards').classList.remove('hidden');
     $('status').classList.remove('on');
     flash();
@@ -531,7 +566,7 @@ $('btnConnect').addEventListener('click', async () => {
   } catch (e) {
     if (e.name === 'NotFoundError') {  // nothing found, or the picker was closed
       return setStatus('info', 'No Graupel connected',
-        'Make sure Graupel shows the QR code and is close by, then tap Connect again.');
+        'Make sure your Graupel shows the QR code and is close by, then tap Connect again.');
     }
     setStatus('err', 'Connection failed', e.message);
   }
@@ -657,38 +692,46 @@ function showAnswer(answer, ssid) {
     case 'ok':
       configured = true;
       setStatus('ok', setupKey ? 'Configured' : 'Changed', setupKey
-        ? 'Graupel is online and getting the weather. It shows up in a few seconds.'
-        : 'Graupel is getting the weather for the new place. It shows up in a few seconds.');
+        ? 'Your Graupel is online and getting the weather. It appears in a few seconds.'
+        : 'Your Graupel is getting the weather for the new place. It appears in a few seconds.');
       return flash();
     case 'wrong-password':
       again();
-      return setStatus('err', 'Wrong password?', `Graupel couldn't log in to ${ssid}. Check the password and send again.`);
+      return setStatus('err', 'Wrong password?', `The Graupel couldn't log in to ${ssid}. Check the password and send again.`);
     case 'not-found':
       again();
-      return setStatus('err', 'Network not found', `Graupel can't see ${ssid}. Check the name, ` +
+      return setStatus('err', 'Network not found', `The Graupel can't see ${ssid}. Check the name, ` +
         'and note that Graupel only works with 2.4 GHz Wi-Fi.');
     case 'no-connection':
       again();
-      return setStatus('err', "Couldn't connect", `Graupel couldn't join ${ssid}. Check the password, ` +
-        'and that Graupel is close enough to the router.');
+      return setStatus('err', "Couldn't connect", `The Graupel couldn't join ${ssid}. Check the password, ` +
+        'and that it is close enough to the router.');
     case 'bad-key':
       again();
-      return setStatus('err', "Doesn't match the QR code", 'Graupel shows a new QR code for every ' +
+      if (place.wifi) {  // e.g. an old link: the city and name can still change
+        forgetKey();
+        showWifiStep();
+        showPlaceOnlyHint();
+        return setStatus('info', 'Old QR code', 'This link is from an earlier setup. You can ' +
+          'still change the city or name: tap Send again. To change Wi-Fi, scan the QR code ' +
+          'your Graupel shows now.');
+      }
+      return setStatus('err', "Doesn't match the QR code", 'Your Graupel shows a new QR code for every ' +
         'setup. Scan the one on its screen now and open that link, then connect to that Graupel.');
     case 'needs-qr':
       again();
-      return setStatus('err', 'Scan the QR code', 'This needs the QR code on Graupel\'s screen. ' +
+      return setStatus('err', 'Scan the QR code', 'This needs the QR code on the Graupel\'s screen. ' +
         'Scan it and open that link.');
     case '':
-      return setStatus('info', 'Sent', 'Graupel\'s screen shows "Configured" if it worked.');
+      return setStatus('info', 'Sent', 'The Graupel\'s screen shows "Configured" if it worked.');
     default:
       again();
-      return setStatus('err', 'Not accepted', `Graupel didn't accept the settings (${answer}).`);
+      return setStatus('err', 'Not accepted', `The Graupel didn't accept the settings (${answer}).`);
   }
 }
 
 $('btnSend').addEventListener('click', async () => {
-  if (!configChar) return setStatus('err', 'Not connected', 'Connect to Graupel first.');
+  if (!configChar) return setStatus('err', 'Not connected', 'Connect to your Graupel first.');
 
   const ssid = setupKey ? chosenSsid() : '';
   const pass = chosenIsOpen() ? '' : $('pass').value;
@@ -712,7 +755,7 @@ $('btnSend').addEventListener('click', async () => {
     $('btnSend').disabled = true;
     await configChar.writeValueWithResponse(message);
     // Graupel now tries the Wi-Fi (up to ~15 s) and then answers.
-    if (setupKey) setStatus('info', 'Connecting…', `Graupel is trying to join ${ssid}.`);
+    if (setupKey) setStatus('info', 'Connecting…', `The Graupel is trying to join ${ssid}.`);
     else setStatus('info', 'Saving…', '');
     let answer = '';
     for (let i = 0; i < 50; ++i) {  // up to ~25 s
