@@ -90,7 +90,9 @@
             text-decoration-thickness: 1px; text-underline-offset: 3px; }
   details .row { margin-top: .6rem; }
   .hint { font-size: .8rem; opacity: .6; margin: .9rem 0 0 !important; }
-  #nameFit { margin-top: .45rem !important; }
+  #nameFit { margin-top: .45rem !important; display: flex; gap: 6px; align-items: flex-start; }
+  #nameFit svg { margin-top: 1px; }
+  #nameFitText { white-space: pre-line; }
   input {
     width: 100%;
     padding: .55rem .65rem;
@@ -263,7 +265,10 @@
 
     <label for="name" style="margin-top:.9rem">Name on screen</label>
     <input id="name" type="text" maxlength="31" placeholder="e.g. Home" style="margin-bottom:0">
-    <p class="hint hidden" id="nameFit"></p>
+    <p class="hint hidden" id="nameFit">
+      <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17v.01"/></svg>
+      <span id="nameFitText"></span>
+    </p>
 
     <details id="manual">
       <summary>Enter coordinates manually</summary>
@@ -670,12 +675,12 @@ function nameOnScreen(text) {
 function showNameFit() {
   const text = $('name').value.trim();
   const shown = text ? nameOnScreen(text) : text;
-  const hint = $('nameFit');
-  hint.classList.toggle('hidden', shown === text);
+  const hint = $('nameFitText');
+  $('nameFit').classList.toggle('hidden', shown === text);
   if (shown === text) return;
   const missing = [...text].some(ch => !inFont(ch.codePointAt(0)));
   hint.textContent = shown.endsWith('...')
-    ? `Shown as “${shown}” on the screen. A shorter name fits better.`
+    ? `Shown as “${shown}” on the screen.\nA shorter name fits better.`
     : missing ? `Shown as “${shown}”: some letters aren't in Graupel's font.`
     : `Shown as “${shown}” on the screen.`;
 }
