@@ -195,15 +195,14 @@
 <fieldset id="iosCard" class="hidden">
   <legend>iPhone &amp; iPad</legend>
   <p>Browsers on iPhone and iPad can't connect to Bluetooth devices natively.
-    A small free app adds this – for example
-    <a href="https://apps.apple.com/app/id1492822055">Bluefy</a>.
-    Any similar Bluetooth app works too.</p>
+    A small free app adds this, for example Bluefy.</p>
   <ol>
-    <li>Install the app.</li>
-    <li>Copy the link to this page:
-      <button class="secondary" id="btnCopy"><span>Copy link</span></button></li>
-    <li>Open the app and paste the link there.</li>
+    <li><a href="https://apps.apple.com/app/id1492822055">Install Bluefy</a> from the App Store.</li>
+    <li>Then open this page in it:
+      <button id="btnBluefy"><span>Open in Bluefy</span></button></li>
   </ol>
+  <p class="hint">Using another Bluetooth app? Copy the link and paste it there.</p>
+  <button class="secondary" id="btnCopy"><span>Copy link</span></button>
 </fieldset>
 
 <!-- Other browsers without Web Bluetooth (e.g. Firefox, Safari on a Mac). -->
@@ -389,6 +388,7 @@ const bytes = str => new DataView(new TextEncoder().encode(str).buffer);
 // ── Demo mode, for looking at the page without a device ───────
 //   ?demo       a pretend Graupel to connect to (the page code runs as usual)
 //   ?demo=change  as opened without the QR code: change the place only
+//   ?demo=keep    with the QR code, on a Graupel that already has Wi-Fi
 //   ?demo=ios   the iPhone/iPad hint;  ?demo=nobt  the "use Chrome" hint
 const demo = params.get('demo');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -404,8 +404,8 @@ const fakeBluetooth = {
           return { async getCharacteristic(uuid) {
             if (uuid === PLACE_UUID) {
               return { async readValue() {
-                return bytes(setupKey ? '{}'  // first setup: nothing saved yet
-                  : JSON.stringify({ wifi: true, name: 'Home', lat: 47.37, lon: 8.54 }));
+                return bytes(setupKey && demo !== 'keep' ? '{}'  // first setup: nothing saved yet
+                  : JSON.stringify({ wifi: true, ssid: 'Home Wi-Fi', name: 'Home', lat: 47.37, lon: 8.54 }));
               } };
             }
             if (uuid === NET_UUID) {
@@ -474,6 +474,12 @@ function showWifiStep() {
   $('wifiKept').classList.toggle('hidden', !!setupKey);
 }
 
+// Bluefy opens a page given as bluefy://open?url=<address> (tested). The
+// link includes the one-time key; it stays on the phone.
+$('btnBluefy').addEventListener('click', () => {
+  location.href = 'bluefy://open?url=' + encodeURIComponent(linkWithKey());
+});
+
 $('btnCopy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(linkWithKey());
@@ -485,6 +491,8 @@ $('btnCopy').addEventListener('click', async () => {
 
 // ── Wi-Fi networks ────────────────────────────────────────────
 const OTHER = 'other';
+const KEEP = 'keep';  // keep the Wi-Fi Graupel already has: send the place only
+const keepingWifi = () => $('ssidSelect').value === KEEP;
 const bars = rssi => rssi >= -55 ? '▮▮▮▮' : rssi >= -65 ? '▮▮▮▯' : rssi >= -75 ? '▮▮▯▯' : '▮▯▯▯';
 function chosenSsid() {
   const v = $('ssidSelect').value;
@@ -492,21 +500,25 @@ function chosenSsid() {
 }
 function chosenIsOpen() {
   const v = $('ssidSelect').value;
-  return v !== OTHER && !!(networks[+v] || [])[2];
+  return v !== OTHER && v !== KEEP && !!(networks[+v] || [])[2];
 }
 function updateNetworkFields() {
   $('ssidOther').classList.toggle('hidden', $('ssidSelect').value !== OTHER);
-  $('passBlock').classList.toggle('hidden', chosenIsOpen());
+  $('passBlock').classList.toggle('hidden', chosenIsOpen() || keepingWifi());
 }
 function showNetworks(list) {
   networks = list;
   const sel = $('ssidSelect');
   sel.replaceChildren();
+  if (place.wifi) {  // already set up: keeping its Wi-Fi is the usual case
+    sel.add(new Option(place.ssid ? `Keep current Wi-Fi (${place.ssid})` : 'Keep current Wi-Fi', KEEP));
+  }
   networks.forEach(([ssid, rssi, open], i) =>
     sel.add(new Option(`${bars(rssi)}  ${ssid}${open ? '  · open' : ''}`, String(i))));
-  if (!networks.length) sel.add(new Option('No networks found', '', true, false));
+  if (!networks.length) sel.add(new Option('No networks found', '', !place.wifi, false));
   sel.add(new Option('Other network…', OTHER));
-  if (!networks.length) sel.value = OTHER;
+  if (place.wifi) sel.value = KEEP;
+  else if (!networks.length) sel.value = OTHER;
   updateNetworkFields();
 }
 // Graupel scans when setup starts; "scan" asks for a fresh list.
@@ -531,8 +543,8 @@ $('ssidSelect').addEventListener('change', () => {
 });
 $('btnRescan').addEventListener('click', () => loadNetworks(true));
 
-// ── Connect ──
-let place = {};  // what Graupel shows now (from the place characteristic)────────────────────────────────────────────────
+// ── Connect ──────────────────────────────────────────────────
+let place = {};  // what Graupel shows now (from the place characteristic)
 $('btnConnect').addEventListener('click', async () => {
   try {
     const device = await bluetooth.requestDevice({
@@ -768,6 +780,7 @@ $('city').addEventListener('blur', () => setTimeout(closeCityList, 150));
 
 // ── Send config ───────────────────────────────────────────────
 let configured = false;
+let sentPlaceOnly = false;  // the last Send kept the Wi-Fi
 
 // What Graupel's answer means for the user.
 function showAnswer(answer, ssid) {
@@ -775,9 +788,9 @@ function showAnswer(answer, ssid) {
   switch (answer) {
     case 'ok':
       configured = true;
-      setStatus('ok', setupKey ? 'Configured' : 'Changed', setupKey
-        ? 'Your Graupel is online and getting the weather. It appears in a few seconds.'
-        : 'Your Graupel is getting the weather for the new place. It appears in a few seconds.');
+      setStatus('ok', sentPlaceOnly ? 'Changed' : 'Configured', sentPlaceOnly
+        ? 'Your Graupel is getting the weather for the new place. It appears in a few seconds.'
+        : 'Your Graupel is online and getting the weather. It appears in a few seconds.');
       return flash();
     case 'wrong-password':
       again();
@@ -817,15 +830,17 @@ function showAnswer(answer, ssid) {
 $('btnSend').addEventListener('click', async () => {
   if (!configChar) return setStatus('err', 'Not connected', 'Connect to your Graupel first.');
 
-  const ssid = setupKey ? chosenSsid() : '';
+  // Without the QR code's key, or keeping the current Wi-Fi: the place only.
+  const placeOnly = !setupKey || keepingWifi();
+  const ssid = placeOnly ? '' : chosenSsid();
   const pass = chosenIsOpen() ? '' : $('pass').value;
   const name = clipBytes($('name').value.trim());
   const round2 = v => Math.round(v * 100) / 100;  // about 1 km, also for typed-in values
   const lat  = round2(parseFloat($('lat').value));
   const lon  = round2(parseFloat($('lon').value));
 
-  if (setupKey && !ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
-  if (setupKey && !pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
+  if (!placeOnly && !ssid) return setStatus('err', 'Wi-Fi missing', 'Choose a network, or enter its name.');
+  if (!placeOnly && !pass && $('ssidSelect').value !== OTHER && !chosenIsOpen())
     return setStatus('err', 'Password missing', 'Enter the Wi-Fi password.');
   if (isNaN(lat) || isNaN(lon))
     return setStatus('err', 'Location missing', 'Search for your city, or use your location.');
@@ -834,16 +849,18 @@ $('btnSend').addEventListener('click', async () => {
     return setStatus('err', 'Name missing', 'Enter a name for the screen, e.g. Home.');
   }
 
-  // With the QR code's key: everything, encrypted. Without: the place only.
-  const message = setupKey
-    ? await encryptConfig(setupKey, JSON.stringify({ ssid, pass, lat, lon, name }))
-    : new TextEncoder().encode(JSON.stringify({ lat, lon, name }));
+  // A new Wi-Fi: everything, encrypted with the QR code's key. Otherwise the
+  // place only (nothing secret), which an already set-up Graupel accepts.
+  const message = placeOnly
+    ? new TextEncoder().encode(JSON.stringify({ lat, lon, name }))
+    : await encryptConfig(setupKey, JSON.stringify({ ssid, pass, lat, lon, name }));
+  sentPlaceOnly = placeOnly;
 
   try {
     $('btnSend').disabled = true;
     await configChar.writeValueWithResponse(message);
     // Graupel now tries the Wi-Fi (up to ~15 s) and then answers.
-    if (setupKey) setStatus('info', 'Connecting…', `The Graupel is trying to join ${ssid}.`);
+    if (!placeOnly) setStatus('info', 'Connecting…', `The Graupel is trying to join ${ssid}.`);
     else setStatus('info', 'Saving…', '');
     let answer = '';
     for (let i = 0; i < 50; ++i) {  // up to ~25 s
